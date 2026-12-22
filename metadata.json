@@ -1,0 +1,6 @@
+{
+  "name": "Smart Clinic AI",
+  "description": "Demo clinic token booking, queue management, and voice-first appointment prototype with transparent wait-time estimation.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
