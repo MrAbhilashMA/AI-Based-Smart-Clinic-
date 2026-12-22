@@ -1,6 +1,7 @@
 import {
   Ban,
   BellRing,
+  CalendarClock,
   CheckCircle2,
   Clock,
   ShieldCheck,
@@ -22,6 +23,11 @@ const STATUS_META: Record<
     color: 'text-amber-800',
     bg: 'bg-amber-50',
     icon: Hourglass,
+  },
+  Scheduled: {
+    color: 'text-sky-800',
+    bg: 'bg-sky-50',
+    icon: CalendarClock,
   },
   Verified: {
     color: 'text-[#1D63B8]',
@@ -61,11 +67,11 @@ export function StatusLabel({ status, compact = false }: StatusLabelProps) {
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-md font-medium whitespace-nowrap ${meta.bg} ${meta.color} ${
-        compact ? 'px-2 py-0.5 text-xs' : 'px-2.5 py-1 text-xs'
+      className={`inline-flex items-center gap-1 rounded-md font-medium whitespace-nowrap ${meta.bg} ${meta.color} ${
+        compact ? 'px-1.5 py-0.5 text-[11px]' : 'px-2.5 py-1 text-xs'
       }`}
     >
-      <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+      <Icon className={compact ? 'w-3 h-3 shrink-0' : 'w-3.5 h-3.5 shrink-0'} aria-hidden="true" />
       <span>{status}</span>
     </span>
   );

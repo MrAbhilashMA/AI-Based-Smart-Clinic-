@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { NavLink } from 'react-router-dom';
 import {
   LogOut,
   Menu,
@@ -14,6 +15,7 @@ export interface PortalNavItem {
   label: string;
   icon: React.ComponentType<{ className?: string }>;
   badge?: number;
+  to?: string;
 }
 
 interface PortalShellProps {
@@ -53,7 +55,7 @@ export function PortalShell({
   const [collapsed, setCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
-  const hasSidebar = navItems.length > 0 && Boolean(onSelectNav);
+  const hasSidebar = navItems.length > 0 && (Boolean(onSelectNav) || navItems.some((i) => Boolean(i.to)));
 
   const handleLogout = async () => {
     await logout();
@@ -102,20 +104,15 @@ export function PortalShell({
             {navItems.map((item) => {
               const Icon = item.icon;
               const active = item.id === activeNavId;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => handlePickNav(item.id)}
-                  title={collapsed ? item.label : undefined}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors cursor-pointer min-h-[42px] ${
-                    collapsed ? 'justify-center px-0' : ''
-                  } ${
-                    active
-                      ? `${accentBgClass} text-white shadow-xs`
-                      : 'text-[#334155] hover:bg-[#EDF7F6] hover:text-[#0F1F38]'
-                  }`}
-                >
+              const cls = `w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors cursor-pointer min-h-[42px] ${
+                collapsed ? 'justify-center px-0' : ''
+              } ${
+                active
+                  ? `${accentBgClass} text-white shadow-xs`
+                  : 'text-[#334155] hover:bg-[#EDF7F6] hover:text-[#0F1F38]'
+              }`;
+              const inner = (
+                <>
                   <Icon className="w-4 h-4 shrink-0" />
                   {!collapsed && <span className="truncate flex-1 text-left">{item.label}</span>}
                   {!collapsed && typeof item.badge === 'number' && item.badge > 0 && (
@@ -127,6 +124,31 @@ export function PortalShell({
                       {item.badge}
                     </span>
                   )}
+                </>
+              );
+              if (item.to) {
+                return (
+                  <NavLink
+                    key={item.id}
+                    to={item.to}
+                    title={collapsed ? item.label : undefined}
+                    aria-current={active ? 'page' : undefined}
+                    className={cls}
+                  >
+                    {inner}
+                  </NavLink>
+                );
+              }
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handlePickNav(item.id)}
+                  title={collapsed ? item.label : undefined}
+                  aria-current={active ? 'page' : undefined}
+                  className={cls}
+                >
+                  {inner}
                 </button>
               );
             })}
@@ -182,21 +204,17 @@ export function PortalShell({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+            <nav className="flex-1 p-3 space-y-1 overflow-y-auto" aria-label="Mobile portal sections">
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const active = item.id === activeNavId;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handlePickNav(item.id)}
-                    className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-medium transition-colors cursor-pointer ${
-                      active
-                        ? `${accentBgClass} text-white`
-                        : 'text-[#334155] hover:bg-[#EDF7F6]'
-                    }`}
-                  >
+                const cls = `w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-medium transition-colors cursor-pointer ${
+                  active
+                    ? `${accentBgClass} text-white`
+                    : 'text-[#334155] hover:bg-[#EDF7F6]'
+                }`;
+                const inner = (
+                  <>
                     <Icon className="w-4 h-4 shrink-0" />
                     <span className="truncate flex-1 text-left">{item.label}</span>
                     {typeof item.badge === 'number' && item.badge > 0 && (
@@ -208,6 +226,30 @@ export function PortalShell({
                         {item.badge}
                       </span>
                     )}
+                  </>
+                );
+                if (item.to) {
+                  return (
+                    <NavLink
+                      key={item.id}
+                      to={item.to}
+                      onClick={() => setMobileNavOpen(false)}
+                      aria-current={active ? 'page' : undefined}
+                      className={cls}
+                    >
+                      {inner}
+                    </NavLink>
+                  );
+                }
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handlePickNav(item.id)}
+                    aria-current={active ? 'page' : undefined}
+                    className={cls}
+                  >
+                    {inner}
                   </button>
                 );
               })}

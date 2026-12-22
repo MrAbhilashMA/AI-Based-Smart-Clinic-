@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { apiClient, AuthUser, setApiToken, setUnauthorizedHandler } from '../services/apiClient';
 import type { LanguageCode, ToastMessage } from '../types/clinic';
 
@@ -19,7 +20,7 @@ interface AuthContextValue {
     portal: 'patient' | 'reception' | 'doctor',
     loginId: string,
     password: string
-  ) => Promise<void>;
+  ) => Promise<AuthUser>;
   registerPatient: (body: {
     fullName: string;
     loginId: string;
@@ -48,33 +49,22 @@ function makeToastId() {
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [pathname, setPathname] = useState<string>(() => {
-    if (typeof window === 'undefined') return '/patient';
-    return window.location.pathname || '/';
-  });
+  const location = useLocation();
+  const rrNavigate = useNavigate();
+  const pathname = location.pathname || '/';
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
-  useEffect(() => {
-    const onPop = () => {
-      setPathname(window.location.pathname || '/');
-    };
-    window.addEventListener('popstate', onPop);
-    return () => window.removeEventListener('popstate', onPop);
-  }, []);
-
-  const navigate = useCallback((path: string, replace = false) => {
-    if (typeof window !== 'undefined') {
-      if (replace) {
-        window.history.replaceState({}, '', path);
-      } else {
-        window.history.pushState({}, '', path);
+  const navigate = useCallback(
+    (path: string, replace = false) => {
+      rrNavigate(path, { replace });
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
       }
-      setPathname(path);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  }, []);
+    },
+    [rrNavigate]
+  );
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -102,7 +92,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [pushToast]);
 
   const login = useCallback(
-    async (portal: 'patient' | 'reception' | 'doctor', loginId: string, password: string) => {
+    async (portal: 'patient' | 'reception' | 'doctor', loginId: string, password: string): Promise<AuthUser> => {
       setAuthError(null);
       const res = await apiClient.login({ portal, loginId, password });
       setApiToken(res.token);
@@ -111,6 +101,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         type: 'success',
         title: `Signed in as ${res.user.displayName}`,
       });
+      return res.user;
     },
     [pushToast]
   );

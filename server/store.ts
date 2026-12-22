@@ -4,8 +4,10 @@ import { hashPassword } from './auth.ts';
 import type {
   AppointmentRecord,
   AuditLogRecord,
+  ClinicSettings,
   DoctorRecord,
   QueueEventRecord,
+  ReceptionistPermissions,
   ServerDatabase,
   UserAccount,
   UserRole,
@@ -49,6 +51,88 @@ function buildOptionalEnvHash(envVar: string): {
     return { hash, salt, source: 'env' };
   }
   return { hash: null, salt: null, source: 'unclaimed' };
+}
+
+export const DEFAULT_RECEPTIONIST_PERMISSIONS: ReceptionistPermissions = {
+  canVerifyBookings: true,
+  canCheckIn: true,
+  canAssignDoctors: true,
+  canToggleDoctorAvailability: true,
+  canManagePharmacy: true,
+  canViewAnalytics: true,
+  canViewAudit: true,
+};
+
+export function createDefaultClinicSettings(): ClinicSettings {
+  return {
+    clinicName: 'Smart Clinic',
+    tagline: 'Token Booking & Queue Management',
+    phone: '+91 80 4123 7890',
+    email: 'care@smartclinic.local',
+    address: '100 Feet Road, Indiranagar, Bengaluru 560038',
+    openingTime: '09:00',
+    closingTime: '17:00',
+    workingDays: [1, 2, 3, 4, 5, 6],
+    holidays: [],
+    slotDurationMinutes: 30,
+    defaultConsultMinutes: 12,
+    timeSlots: [
+      '09:00 AM',
+      '09:30 AM',
+      '10:00 AM',
+      '10:30 AM',
+      '11:00 AM',
+      '11:30 AM',
+      '12:00 PM',
+      '02:00 PM',
+      '02:30 PM',
+      '03:00 PM',
+      '03:30 PM',
+      '04:00 PM',
+      '04:30 PM',
+    ],
+    departments: [
+      {
+        id: 'dept-general-medicine',
+        name: 'General Medicine',
+        code: 'GM',
+        active: true,
+        description: 'Primary care, fever, chronic conditions, and preventive health.',
+        defaultConsultMinutes: 10,
+      },
+      {
+        id: 'dept-cardiology',
+        name: 'Cardiology',
+        code: 'CARD',
+        active: true,
+        description: 'Heart health, ECG evaluations, and blood pressure management.',
+        defaultConsultMinutes: 15,
+      },
+      {
+        id: 'dept-pediatrics',
+        name: 'Pediatrics',
+        code: 'PED',
+        active: true,
+        description: 'Childhood wellness, vaccinations, and pediatric consultations.',
+        defaultConsultMinutes: 12,
+      },
+      {
+        id: 'dept-orthopedics',
+        name: 'Orthopedics',
+        code: 'ORTH',
+        active: true,
+        description: 'Bone, joint, sports injury, and mobility consultations.',
+        defaultConsultMinutes: 14,
+      },
+    ],
+    rooms: [
+      { id: 'room-101', name: 'Room 101', department: 'General Medicine', floor: 'Ground Floor', active: true },
+      { id: 'room-204', name: 'Room 204', department: 'Cardiology', floor: '2nd Floor', active: true },
+      { id: 'room-106', name: 'Room 106', department: 'Pediatrics', floor: 'Ground Floor', active: true },
+      { id: 'room-302', name: 'Room 302', department: 'Orthopedics', floor: '3rd Floor', active: true },
+    ],
+    updatedAt: new Date().toISOString(),
+  };
 }
 
 function createSeedDoctors(): DoctorRecord[] {
@@ -112,16 +196,31 @@ function createSeedDoctors(): DoctorRecord[] {
 
 function createSeedDatabase(): ServerDatabase {
   const now = new Date().toISOString();
+  const adminCred = buildOptionalEnvHash('DEMO_ADMIN_PASSWORD');
   const receptionCred = buildOptionalEnvHash('DEMO_RECEPTION_PASSWORD');
   const doctorCred = buildOptionalEnvHash('DEMO_DOCTOR_PASSWORD');
   const patientCred = buildOptionalEnvHash('DEMO_PATIENT_PASSWORD');
 
   const users: UserAccount[] = [
     {
+      id: 'usr-super-admin',
+      loginId: 'admin@demo.clinic',
+      displayName: 'Clinic Super Admin',
+      role: 'super_admin',
+      active: true,
+      passwordHash: adminCred.hash,
+      passwordSalt: adminCred.salt,
+      source: adminCred.source,
+      createdAt: daysAgoIso(30),
+    },
+    {
       id: 'usr-reception-1',
       loginId: 'reception@demo.clinic',
       displayName: 'Meenakshi Rao (Front Desk)',
       role: 'receptionist',
+      department: 'All Departments',
+      active: true,
+      permissions: { ...DEFAULT_RECEPTIONIST_PERMISSIONS },
       passwordHash: receptionCred.hash,
       passwordSalt: receptionCred.salt,
       source: receptionCred.source,
@@ -553,14 +652,49 @@ function createSeedDatabase(): ServerDatabase {
     prescriptions,
     queueEvents,
     auditLogs,
+    clinicSettings: createDefaultClinicSettings(),
   };
 }
 
 let cachedDb: ServerDatabase | null = null;
+let writeSeq = 0;
+let dbMutex: Promise<void> = Promise.resolve();
+
+/**
+ * Serializes read-modify-write mutations so simultaneous requests cannot collide
+ * on token generation or temp-file persistence.
+ */
+export async function withDbLock<T>(fn: () => T | Promise<T>): Promise<T> {
+  let release!: () => void;
+  const next = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const prev = dbMutex;
+  dbMutex = prev.then(() => next);
+  await prev;
+  try {
+    return await fn();
+  } finally {
+    release();
+  }
+}
+
+export function allocateNextToken(db: ServerDatabase): string {
+  const existing = new Set(db.appointments.map((a) => a.tokenNumber.toUpperCase()));
+  let seq = typeof db.nextTokenSequence === 'number' && Number.isFinite(db.nextTokenSequence)
+    ? Math.floor(db.nextTokenSequence)
+    : 101;
+  while (existing.has(`SC-${seq}`)) {
+    seq += 1;
+  }
+  db.nextTokenSequence = seq + 1;
+  return `SC-${seq}`;
+}
 
 function persistDb(db: ServerDatabase): void {
   fs.mkdirSync(DATA_DIR, { recursive: true });
-  const tmpFile = path.resolve(DATA_DIR, `.clinic-db.${process.pid}.tmp`);
+  writeSeq += 1;
+  const tmpFile = path.resolve(DATA_DIR, `.clinic-db.${process.pid}.${writeSeq}.tmp`);
   if (!tmpFile.startsWith(DATA_DIR + path.sep)) {
     throw new Error('Invalid temp database path');
   }
@@ -577,10 +711,30 @@ export function getDb(): ServerDatabase {
       if (parsed && parsed.version === 1 && Array.isArray(parsed.users)) {
         // Always apply configured env passwords if supplied
         const envMap: Array<{ role?: UserRole; env: string }> = [
+          { role: 'super_admin', env: 'DEMO_ADMIN_PASSWORD' },
           { role: 'receptionist', env: 'DEMO_RECEPTION_PASSWORD' },
           { role: 'doctor', env: 'DEMO_DOCTOR_PASSWORD' },
         ];
         let modified = false;
+        if (!parsed.clinicSettings) {
+          parsed.clinicSettings = createDefaultClinicSettings();
+          modified = true;
+        }
+        if (!parsed.users.some((u) => u.role === 'super_admin')) {
+          const adminCred = buildOptionalEnvHash('DEMO_ADMIN_PASSWORD');
+          parsed.users.unshift({
+            id: 'usr-super-admin',
+            loginId: 'admin@demo.clinic',
+            displayName: 'Clinic Super Admin',
+            role: 'super_admin',
+            active: true,
+            passwordHash: adminCred.hash,
+            passwordSalt: adminCred.salt,
+            source: adminCred.source,
+            createdAt: new Date().toISOString(),
+          });
+          modified = true;
+        }
         for (const item of envMap) {
           const val = process.env[item.env]?.trim();
           if (val && val.length >= 6) {

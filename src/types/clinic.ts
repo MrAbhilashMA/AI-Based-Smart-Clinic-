@@ -2,12 +2,25 @@ export type AppRole = 'landing' | 'patient' | 'receptionist' | 'doctor' | 'voice
 
 export type BookingStatus =
   | 'Pending Verification'
+  | 'Scheduled'
   | 'Verified'
   | 'Waiting'
   | 'Called'
   | 'In Consultation'
   | 'Completed'
   | 'Cancelled';
+
+export interface AssignmentHistoryEntry {
+  id: string;
+  doctorId: string;
+  doctorName: string;
+  previousDoctorId: string | null;
+  previousDoctorName: string | null;
+  action: 'assigned' | 'reassigned';
+  assignedByUserId: string;
+  assignedByName: string;
+  assignedAt: string;
+}
 
 export type BookingSource = 'web' | 'voice' | 'walk-in';
 
@@ -78,6 +91,7 @@ export interface Booking {
   dispensedAt?: string;
   notes?: string;
   rejectionReason?: string;
+  assignmentHistory?: AssignmentHistoryEntry[];
   consultation?: ConsultationRecord;
   isHistorical?: boolean;
 }

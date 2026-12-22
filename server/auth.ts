@@ -43,6 +43,9 @@ export function toSafeUser(user: UserAccount): SafeUser {
     role: user.role,
     phone: user.phone,
     doctorId: user.doctorId,
+    department: user.department,
+    active: user.active !== false,
+    permissions: user.permissions,
   };
 }
 
@@ -153,6 +156,12 @@ export function createAuthMiddleware(getUserById: (id: string) => UserAccount | 
     const account = getUserById(payload.sub);
     if (!account) {
       res.status(401).json({ error: 'Account not found. Please sign in again.' });
+      return;
+    }
+    if (account.active === false) {
+      res.status(403).json({
+        error: 'This account has been deactivated by the clinic administrator.',
+      });
       return;
     }
     if (account.role !== payload.role) {

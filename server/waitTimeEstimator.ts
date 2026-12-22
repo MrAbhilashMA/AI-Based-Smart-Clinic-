@@ -1,3 +1,9 @@
+import {
+  DOCTOR_ACTIVE_QUEUE_STATUSES,
+  getEffectiveAppointmentDate,
+  getTodayLocalISO,
+  isFutureAppointment,
+} from './transitions.ts';
 import type {
   AppointmentRecord,
   Department,
@@ -22,13 +28,6 @@ const DEPARTMENT_FALLBACK_MINUTES: Record<Department, number> = {
   Orthopedics: 14,
 };
 
-const ACTIVE_QUEUE_STATUSES = new Set([
-  'Verified',
-  'Waiting',
-  'Called',
-  'In Consultation',
-]);
-
 function statusRank(status: AppointmentRecord['status']): number {
   if (status === 'In Consultation') return 0;
   if (status === 'Called') return 1;
@@ -40,7 +39,9 @@ export function getQueueAheadCount(
   target: AppointmentRecord,
   allAppointments: AppointmentRecord[]
 ): number {
-  if (!ACTIVE_QUEUE_STATUSES.has(target.status)) return 0;
+  if (!DOCTOR_ACTIVE_QUEUE_STATUSES.has(target.status)) return 0;
+  const todayIso = getTodayLocalISO();
+  if (isFutureAppointment(target, todayIso)) return 0;
 
   if (target.assignedDoctorId) {
     const sorted = allAppointments
@@ -48,7 +49,8 @@ export function getQueueAheadCount(
         (a) =>
           !a.isHistorical &&
           a.assignedDoctorId === target.assignedDoctorId &&
-          ACTIVE_QUEUE_STATUSES.has(a.status)
+          DOCTOR_ACTIVE_QUEUE_STATUSES.has(a.status) &&
+          getEffectiveAppointmentDate(a) <= todayIso
       )
       .sort((a, b) => {
         const diff = statusRank(a.status) - statusRank(b.status);
@@ -65,7 +67,8 @@ export function getQueueAheadCount(
       (a) =>
         !a.isHistorical &&
         a.department === target.department &&
-        ACTIVE_QUEUE_STATUSES.has(a.status)
+        DOCTOR_ACTIVE_QUEUE_STATUSES.has(a.status) &&
+        getEffectiveAppointmentDate(a) <= todayIso
     )
     .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
 
@@ -99,6 +102,25 @@ export function estimateWaitTime(
     };
   }
 
+  const todayIso = getTodayLocalISO();
+  const isFuture = isFutureAppointment(target, todayIso);
+  if (target.status === 'Scheduled' || target.status === 'Verified' || isFuture) {
+    const dateLabel = getEffectiveAppointmentDate(target);
+    return {
+      estimatedMinutes: 0,
+      patientsAhead: 0,
+      avgConsultMinutes: 0,
+      basisLabel: isFuture
+        ? `Scheduled for ${dateLabel}`
+        : 'Awaiting front-desk check-in',
+      formulaText: 'Wait estimate begins after check-in on visit date',
+      confidenceNote:
+        'Live queue wait time starts only after reception checks you in on your appointment date.',
+      isDemoEstimate: true,
+      modelType: 'arithmetic-baseline',
+    };
+  }
+
   const doctor = target.assignedDoctorId
     ? doctors.find((d) => d.id === target.assignedDoctorId)
     : undefined;
@@ -110,7 +132,8 @@ export function estimateWaitTime(
       (a) =>
         !a.isHistorical &&
         a.department === target.department &&
-        ACTIVE_QUEUE_STATUSES.has(a.status)
+        DOCTOR_ACTIVE_QUEUE_STATUSES.has(a.status) &&
+        getEffectiveAppointmentDate(a) <= todayIso
     ).length;
 
     return {
@@ -120,7 +143,7 @@ export function estimateWaitTime(
       basisLabel: 'Awaiting reception verification',
       formulaText: `${deptActive} active in ${target.department} × ${avgConsultMinutes} min assumed avg`,
       confidenceNote:
-        'Simple arithmetic demo estimate (not AI/ML). Actual queue position starts after reception verifies and assigns a doctor.',
+        'Simple arithmetic demo estimate (not AI/ML). Actual queue position starts after reception checks you in.',
       isDemoEstimate: true,
       modelType: 'arithmetic-baseline',
     };

@@ -443,6 +443,7 @@ export const CLINIC_STRINGS: Record<LanguageCode, ClinicStrings> = {
 
     statuses: {
       'Pending Verification': 'Pending Verification',
+      Scheduled: 'Scheduled',
       Verified: 'Verified',
       Waiting: 'Waiting',
       Called: 'Called',
@@ -667,6 +668,7 @@ export const CLINIC_STRINGS: Record<LanguageCode, ClinicStrings> = {
 
     statuses: {
       'Pending Verification': 'ಪರಿಶೀಲನೆ ಬಾಕಿ',
+      Scheduled: 'ನಿಗದಿಪಡಿಸಲಾಗಿದೆ',
       Verified: 'ಪರಿಶೀಲಿಸಲಾಗಿದೆ',
       Waiting: 'ನಿರೀಕ್ಷೆಯಲ್ಲಿದೆ',
       Called: 'ಕರೆಯಲಾಗಿದೆ',
@@ -891,6 +893,7 @@ export const CLINIC_STRINGS: Record<LanguageCode, ClinicStrings> = {
 
     statuses: {
       'Pending Verification': 'सत्यापन लंबित',
+      Scheduled: 'निर्धारित',
       Verified: 'सत्यापित',
       Waiting: 'प्रतीक्षारत',
       Called: 'बुलाया गया',

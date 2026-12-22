@@ -889,7 +889,7 @@ export function VirtualClinicExperience({ onSkipTo2D }: VirtualClinicExperienceP
               <p className="text-[11px] text-[#52637A] bg-[#F8FAFC] rounded-xl p-2.5 border border-[#E2E8F0]">
                 {liveStatus?.status === 'Pending Verification'
                   ? t.waiting.pendingInstruction
-                  : liveStatus?.status === 'Verified'
+                  : liveStatus?.status === 'Scheduled' || liveStatus?.status === 'Verified'
                   ? t.waiting.verifiedInstruction
                   : liveStatus?.status === 'Called' || liveStatus?.status === 'In Consultation'
                   ? t.waiting.calledInstruction

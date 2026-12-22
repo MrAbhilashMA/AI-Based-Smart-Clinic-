@@ -21,7 +21,7 @@ import type {
   PharmacyStatus,
   WaitTimeEstimate,
 } from '../../types/clinic';
-import { CLINIC_TIME_SLOTS, formatSlotDate, getNextSevenDays, getTodayISO } from '../../utils/bookingSlots';
+import { CLINIC_TIME_SLOTS, formatSlotDate, formatSlotDateFull, getTodayISO } from '../../utils/bookingSlots';
 import { formatWaitDuration } from '../../utils/waitTimeEstimator';
 import { CLINIC_STRINGS } from '../../i18n/clinicI18n';
 import { StatusLabel } from '../shared/StatusLabel';
@@ -91,7 +91,6 @@ export function DeskServicePanel({
   const s = CLINIC_STRINGS[uiLanguage].reception;
   const st = CLINIC_STRINGS[uiLanguage].statuses;
 
-  const dateOptions = useMemo(() => getNextSevenDays(), []);
   const [step, setStep] = useState<'form' | 'confirm' | 'done'>('form');
   const [fullName, setFullName] = useState(user?.role === 'patient' ? user.displayName : '');
   const [dateOfBirth, setDateOfBirth] = useState('');
@@ -491,18 +490,21 @@ export function DeskServicePanel({
                 <label htmlFor="vc-date" className="block text-xs font-semibold mb-1">
                   {s.preferredDate}
                 </label>
-                <select
+                <input
                   id="vc-date"
+                  type="date"
+                  min={getTodayISO()}
                   value={preferredDate}
-                  onChange={(e) => setPreferredDate(e.target.value)}
-                  className="w-full h-9 px-2 text-sm border border-[#CBD5E1] rounded-lg bg-white"
-                >
-                  {dateOptions.map((d) => (
-                    <option key={d.iso} value={d.iso}>
-                      {d.dayName} — {d.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(e) => {
+                    if (e.target.value) setPreferredDate(e.target.value);
+                  }}
+                  className="w-full h-9 px-2 text-sm font-mono tabular-nums border border-[#CBD5E1] rounded-lg bg-white"
+                />
+                {preferredDate && (
+                  <p className="mt-1 text-[10px] text-[#0D7A75] font-medium">
+                    {formatSlotDateFull(preferredDate)}
+                  </p>
+                )}
               </div>
               <div>
                 <label htmlFor="vc-slot" className="block text-xs font-semibold mb-1">

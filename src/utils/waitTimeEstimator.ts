@@ -29,7 +29,7 @@ export function getActiveQueueAheadCount(
   targetBooking: Booking,
   allBookings: Booking[]
 ): number {
-  const activeStatuses = new Set(['Verified', 'Waiting', 'Called', 'In Consultation']);
+  const activeStatuses = new Set(['Waiting', 'Called', 'In Consultation']);
   if (!activeStatuses.has(targetBooking.status)) {
     return 0;
   }
@@ -102,12 +102,25 @@ export function estimateWaitTime({
   const avgConsultMinutes =
     assignedDoctor?.avgConsultMinutes ?? DEPARTMENT_FALLBACK_MINUTES[targetBooking.department];
 
+  if (targetBooking.status === 'Scheduled' || targetBooking.status === 'Verified') {
+    return {
+      estimatedMinutes: 0,
+      patientsAhead: 0,
+      avgConsultMinutes: 0,
+      basisLabel: 'Awaiting check-in on visit date',
+      formulaText: 'Wait estimate begins after front-desk check-in',
+      confidenceNote: 'Live queue wait time begins once reception checks you in on your appointment date.',
+      isDemoEstimate: true,
+      modelType: 'arithmetic-baseline',
+    };
+  }
+
   if (targetBooking.status === 'Pending Verification') {
     const deptActiveCount = allBookings.filter(
       (b) =>
         !b.isHistorical &&
         b.department === targetBooking.department &&
-        (b.status === 'Verified' || b.status === 'Waiting' || b.status === 'Called' || b.status === 'In Consultation')
+        (b.status === 'Waiting' || b.status === 'Called' || b.status === 'In Consultation')
     ).length;
 
     const estimatedMinutes = Math.max(avgConsultMinutes, deptActiveCount * avgConsultMinutes);

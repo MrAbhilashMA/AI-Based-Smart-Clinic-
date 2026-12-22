@@ -18,16 +18,18 @@ import {
   X,
 } from 'lucide-react';
 import { apiClient } from '../../services/apiClient';
-import { useAuth } from '../../context/AuthContext';
+import { PORTAL_MODE, useAuth } from '../../context/AuthContext';
 import { DEPARTMENTS } from '../../data/seedData';
 import type { Department, Doctor, LanguageCode } from '../../types/clinic';
 import {
   CLINIC_TIME_SLOTS,
   formatSlotDate,
-  getNextSevenDays,
   getTodayISO,
 } from '../../utils/bookingSlots';
+import { AppointmentDatePicker } from '../shared/AppointmentDatePicker';
 import { ClinicScrollHero } from './ClinicScrollHero';
+import { InstantBookingModal } from './InstantBookingModal';
+import { LiveOpdQueueSection } from './LiveOpdQueueSection';
 import { ScrollReveal } from '../shared/ScrollReveal';
 import { DoctorAvatar } from '../shared/DoctorAvatar';
 import { CardSkeleton } from '../shared/LoadingSkeleton';
@@ -117,13 +119,19 @@ export function PatientLandingPage({ onEnter3D }: { onEnter3D?: () => void } = {
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
 
+  // Instant booking modal state
+  const [bookingModalOpen, setBookingModalOpen] = useState(false);
+  const [modalPreset, setModalPreset] = useState<{
+    department: Department;
+    doctorId: string;
+  }>({ department: 'General Medicine', doctorId: '' });
+
   // Live public doctors directory
   const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [doctorsLoading, setDoctorsLoading] = useState(true);
   const [doctorsError, setDoctorsError] = useState<string | null>(null);
 
   // Public booking section state
-  const dateOptions = useMemo(() => getNextSevenDays(), []);
   const [selectedDate, setSelectedDate] = useState(getTodayISO());
   const [selectedSlot, setSelectedSlot] = useState<string>(CLINIC_TIME_SLOTS[2]);
   const [department, setDepartment] = useState<Department>('General Medicine');
@@ -190,16 +198,25 @@ export function PatientLandingPage({ onEnter3D }: { onEnter3D?: () => void } = {
     }
   };
 
+  const openBookingModal = (preset?: { department?: Department; doctorId?: string }) => {
+    setMenuOpen(false);
+    setModalPreset({
+      department: preset?.department ?? department,
+      doctorId: preset?.doctorId ?? '',
+    });
+    setBookingModalOpen(true);
+  };
+
   const handleBookFromService = (dept: Department) => {
     setDepartment(dept);
     setPreferredDoctorId('');
-    scrollToSection('appointments');
+    openBookingModal({ department: dept, doctorId: '' });
   };
 
   const handleBookFromDoctor = (doc: Doctor) => {
     setDepartment(doc.department);
     setPreferredDoctorId(doc.id);
-    scrollToSection('appointments');
+    openBookingModal({ department: doc.department, doctorId: doc.id });
   };
 
   const handleAppointmentSubmit = async (e: React.FormEvent) => {
@@ -261,6 +278,7 @@ export function PatientLandingPage({ onEnter3D }: { onEnter3D?: () => void } = {
     { label: 'Home', id: 'home' },
     { label: 'Services', id: 'services' },
     { label: 'Doctors', id: 'doctors' },
+    { label: 'Live Queue', id: 'live-queue' },
     { label: 'Appointments', id: 'appointments' },
     { label: 'About Us', id: 'about' },
     { label: 'Contact', id: 'contact' },
@@ -298,7 +316,11 @@ export function PatientLandingPage({ onEnter3D }: { onEnter3D?: () => void } = {
                 href={`#${link.id}`}
                 onClick={(e) => {
                   e.preventDefault();
-                  scrollToSection(link.id);
+                  if (link.id === 'appointments') {
+                    openBookingModal();
+                  } else {
+                    scrollToSection(link.id);
+                  }
                 }}
                 className={`text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
                   scrolled
@@ -357,7 +379,13 @@ export function PatientLandingPage({ onEnter3D }: { onEnter3D?: () => void } = {
               <button
                 key={link.id}
                 type="button"
-                onClick={() => scrollToSection(link.id)}
+                onClick={() => {
+                  if (link.id === 'appointments') {
+                    openBookingModal();
+                  } else {
+                    scrollToSection(link.id);
+                  }
+                }}
                 className="block w-full text-left py-3 text-sm font-medium text-[#293E5C] hover:text-[#0D7A75] border-b border-[#F1F5F9] last:border-b-0 cursor-pointer"
               >
                 {link.label}
@@ -370,7 +398,7 @@ export function PatientLandingPage({ onEnter3D }: { onEnter3D?: () => void } = {
       <main className="flex-1">
         {/* 1. Pinned 3D Scroll-Driven Clinic Walkthrough Hero */}
         <ClinicScrollHero
-          onBookClick={() => scrollToSection('appointments')}
+          onBookClick={() => openBookingModal()}
           onExploreClick={() => scrollToSection('services')}
         />
 
@@ -542,7 +570,12 @@ export function PatientLandingPage({ onEnter3D }: { onEnter3D?: () => void } = {
           </div>
         </section>
 
-        {/* 5. Interactive Appointment Booking Section */}
+        {/* 5. Real-Time Live OPD Queue Section */}
+        <LiveOpdQueueSection
+          onBookDepartment={(dept) => handleBookFromService(dept)}
+        />
+
+        {/* 6. Interactive Appointment Booking Section */}
         <section id="appointments" className="py-20 sm:py-24 px-6 bg-white">
           <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
             <ScrollReveal className="lg:col-span-5 space-y-6">
@@ -636,33 +669,11 @@ export function PatientLandingPage({ onEnter3D }: { onEnter3D?: () => void } = {
                   )}
 
                   {/* Date Selector */}
-                  <div>
-                    <label className="block text-sm font-semibold text-[#0F1F38] mb-2">
-                      Preferred Date
-                    </label>
-                    <div className="flex gap-2 overflow-x-auto pb-1">
-                      {dateOptions.map((d) => {
-                        const active = selectedDate === d.iso;
-                        return (
-                          <button
-                            key={d.iso}
-                            type="button"
-                            onClick={() => setSelectedDate(d.iso)}
-                            className={`px-3.5 py-2.5 rounded-xl border text-center shrink-0 transition-colors cursor-pointer min-w-[82px] ${
-                              active
-                                ? 'border-[#0D7A75] bg-[#0D7A75] text-white'
-                                : 'border-[#CBD5E1] bg-white text-[#0F1F38] hover:border-[#0D7A75]'
-                            }`}
-                          >
-                            <span className="block text-[11px] opacity-85">{d.dayName}</span>
-                            <span className="block text-xs font-semibold tabular-nums mt-0.5">
-                              {d.label}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
+                  <AppointmentDatePicker
+                    id="pub-date"
+                    value={selectedDate}
+                    onChange={setSelectedDate}
+                  />
 
                   {/* Time Slot Selector */}
                   <div>
@@ -958,30 +969,65 @@ export function PatientLandingPage({ onEnter3D }: { onEnter3D?: () => void } = {
             </p>
           </div>
 
-          <div className="flex flex-wrap gap-x-6 gap-y-2 text-xs">
-            {navLinks.map((link) => (
-              <a
-                key={link.id}
-                href={`#${link.id}`}
-                onClick={(e) => {
-                  e.preventDefault();
-                  scrollToSection(link.id);
-                }}
-                className="text-white/75 hover:text-[#7FE0D8] transition-colors"
+          <div className="space-y-3">
+            <div className="flex flex-wrap gap-x-6 gap-y-2 text-xs">
+              {navLinks.map((link) => (
+                <a
+                  key={link.id}
+                  href={`#${link.id}`}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    scrollToSection(link.id);
+                  }}
+                  className="text-white/75 hover:text-[#7FE0D8] transition-colors"
+                >
+                  {link.label}
+                </a>
+              ))}
+              <button
+                type="button"
+                onClick={() => navigate('/patient')}
+                className="text-[#7FE0D8] hover:text-white font-semibold cursor-pointer"
               >
-                {link.label}
-              </a>
-            ))}
-            <button
-              type="button"
-              onClick={() => navigate('/patient')}
-              className="text-[#7FE0D8] hover:text-white font-semibold cursor-pointer"
-            >
-              Patient Login
-            </button>
+                Patient Login
+              </button>
+            </div>
+
+            {PORTAL_MODE === 'all' && (
+              <div className="pt-2.5 border-t border-white/10 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[11px]">
+                <span className="text-white/45 uppercase tracking-[0.1em] font-semibold">
+                  Staff Access
+                </span>
+                <button
+                  type="button"
+                  onClick={() => navigate('/reception')}
+                  className="text-white/65 hover:text-[#7FE0D8] transition-colors cursor-pointer"
+                >
+                  Reception Login
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate('/doctor')}
+                  className="text-white/65 hover:text-[#7FE0D8] transition-colors cursor-pointer"
+                >
+                  Doctor Login
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </footer>
+
+      <InstantBookingModal
+        open={bookingModalOpen}
+        onClose={() => setBookingModalOpen(false)}
+        doctors={doctors}
+        initialDepartment={modalPreset.department}
+        initialDoctorId={modalPreset.doctorId}
+        initialDate={selectedDate}
+        initialSlot={selectedSlot}
+        initialLanguage={language}
+      />
     </div>
   );
 }

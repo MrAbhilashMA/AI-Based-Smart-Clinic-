@@ -10,6 +10,7 @@ create extension if not exists "pgcrypto";
 create type user_role as enum ('patient', 'receptionist', 'doctor');
 create type booking_status as enum (
   'Pending Verification',
+  'Scheduled',
   'Verified',
   'Waiting',
   'Called',
@@ -89,6 +90,7 @@ create table public.appointments (
   pharmacy_status text not null default 'none' check (pharmacy_status in ('none', 'processing', 'dispensed')),
   dispensed_at timestamptz,
   rejection_reason text,
+  assignment_history jsonb not null default '[]'::jsonb,
   -- Hard database guard: unverified tokens can never hold an assigned doctor
   constraint unverified_cannot_be_assigned check (
     status <> 'Pending Verification' or assigned_doctor_id is null
@@ -217,7 +219,7 @@ create policy "Doctors update assigned verified appointments"
   using (
     public.current_user_role() = 'doctor'
     and assigned_doctor_id = public.current_doctor_id()
-    and status <> 'Pending Verification'
+    and status in ('Waiting', 'Called', 'In Consultation')
   );
 
 -- Prescriptions: patient reads ONLY released own records; doctor manages ONLY own patients

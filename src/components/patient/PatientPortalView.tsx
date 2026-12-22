@@ -19,9 +19,9 @@ import { formatWaitDuration } from '../../utils/waitTimeEstimator';
 import {
   CLINIC_TIME_SLOTS,
   formatSlotDate,
-  getNextSevenDays,
   getTodayISO,
 } from '../../utils/bookingSlots';
+import { AppointmentDatePicker } from '../shared/AppointmentDatePicker';
 import type { BookingStatus, Department, Doctor, LanguageCode } from '../../types/clinic';
 import { PortalShell, PortalNavItem } from '../shared/PortalShell';
 import { StatusLabel } from '../shared/StatusLabel';
@@ -35,7 +35,7 @@ type PatientTab = 'token' | 'book' | 'voice' | 'history';
 
 const QUEUE_STEPS: BookingStatus[] = [
   'Pending Verification',
-  'Verified',
+  'Scheduled',
   'Waiting',
   'Called',
   'In Consultation',
@@ -59,7 +59,6 @@ export function PatientPortalView({ initialTab = 'token' }: { initialTab?: Patie
   } | null>(null);
 
   // Booking form state
-  const dateOptions = useMemo(() => getNextSevenDays(), []);
   const [patientName, setPatientName] = useState(user?.displayName ?? '');
   const [phone, setPhone] = useState(user?.phone ?? '');
   const [language, setLanguage] = useState<LanguageCode>('en');
@@ -104,7 +103,7 @@ export function PatientPortalView({ initialTab = 'token' }: { initialTab?: Patie
       bookings.filter(
         (b) =>
           !b.isHistorical &&
-          ['Pending Verification', 'Verified', 'Waiting', 'Called', 'In Consultation'].includes(
+          ['Pending Verification', 'Scheduled', 'Verified', 'Waiting', 'Called', 'In Consultation'].includes(
             b.status
           )
       ),
@@ -121,7 +120,7 @@ export function PatientPortalView({ initialTab = 'token' }: { initialTab?: Patie
 
   const isSelectedActive = Boolean(
     activeBooking &&
-      ['Pending Verification', 'Verified', 'Waiting', 'Called', 'In Consultation'].includes(
+      ['Pending Verification', 'Scheduled', 'Verified', 'Waiting', 'Called', 'In Consultation'].includes(
         activeBooking.status
       )
   );
@@ -185,6 +184,8 @@ export function PatientPortalView({ initialTab = 'token' }: { initialTab?: Patie
   const activeStepIdx = activeBooking
     ? activeBooking.status === 'Cancelled'
       ? -1
+      : activeBooking.status === 'Verified'
+      ? QUEUE_STEPS.indexOf('Scheduled')
       : QUEUE_STEPS.indexOf(activeBooking.status)
     : -1;
 
@@ -412,7 +413,7 @@ export function PatientPortalView({ initialTab = 'token' }: { initialTab?: Patie
                             </button>
                           </div>
 
-                          {['Pending Verification', 'Verified', 'Waiting'].includes(
+                          {['Pending Verification', 'Scheduled', 'Verified', 'Waiting'].includes(
                             activeBooking.status
                           ) && (
                             <button
@@ -446,6 +447,9 @@ export function PatientPortalView({ initialTab = 'token' }: { initialTab?: Patie
                               <span className="font-mono font-semibold text-[#0F1F38] tabular-nums">
                                 {activeBooking.status === 'Pending Verification'
                                   ? 'Pending check'
+                                  : activeBooking.status === 'Scheduled' ||
+                                    activeBooking.status === 'Verified'
+                                  ? 'Check in at desk'
                                   : activeBooking.waitEstimate
                                   ? `#${activeBooking.waitEstimate.patientsAhead + 1}`
                                   : '—'}
@@ -629,28 +633,11 @@ export function PatientPortalView({ initialTab = 'token' }: { initialTab?: Patie
                   </select>
                 </div>
 
-                <div>
-                  <label className="block text-sm font-medium text-[#0F1F38] mb-2">
-                    Preferred Date
-                  </label>
-                  <div className="flex gap-2 overflow-x-auto pb-1">
-                    {dateOptions.map((d) => (
-                      <button
-                        key={d.iso}
-                        type="button"
-                        onClick={() => setPreferredDate(d.iso)}
-                        className={`px-3 py-2 rounded-xl border text-center shrink-0 min-w-[78px] cursor-pointer transition-colors ${
-                          preferredDate === d.iso
-                            ? 'border-[#0D7A75] bg-[#0D7A75] text-white'
-                            : 'border-[#CBD5E1] bg-white text-[#0F1F38] hover:border-[#0D7A75]'
-                        }`}
-                      >
-                        <span className="block text-[10px] opacity-85">{d.dayName}</span>
-                        <span className="block text-xs font-semibold tabular-nums">{d.label}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <AppointmentDatePicker
+                  id="pt-date"
+                  value={preferredDate}
+                  onChange={setPreferredDate}
+                />
 
                 <div>
                   <label className="block text-sm font-medium text-[#0F1F38] mb-2">

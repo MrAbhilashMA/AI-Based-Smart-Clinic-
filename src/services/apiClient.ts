@@ -1,4 +1,5 @@
 import type {
+  AssignmentHistoryEntry,
   BookingStatus,
   Department,
   Doctor,
@@ -81,6 +82,7 @@ export interface ApiAppointment {
   hasPrescription?: boolean;
   hasReleasedPrescription?: boolean;
   rejectionReason?: string;
+  assignmentHistory?: AssignmentHistoryEntry[];
   isHistorical?: boolean;
   duplicateWarning?: string | null;
   waitEstimate?: WaitTimeEstimate;
@@ -92,27 +94,154 @@ export interface ApiAppointment {
 
 export interface ReceptionDoctorStat extends Doctor {
   activeCount: number;
+  scheduledCount?: number;
   waitingCount: number;
+  calledCount?: number;
+  inConsultationCount?: number;
   completedCount: number;
 }
 
 export interface ApiAuditLog {
   id: string;
   timestamp: string;
-  actorUserId: string;
+  actorUserId?: string;
   actorName: string;
   actorRole: PortalRole | 'system';
   action: string;
   entityType: 'appointment' | 'doctor' | 'prescription' | 'auth';
   entityId: string;
   tokenNumber?: string;
+  fromStatus?: BookingStatus | null;
+  toStatus?: BookingStatus | null;
   detail: string;
+}
+
+export type AnalyticsRange = 'today' | '7d' | '30d' | 'custom';
+
+export interface ReceptionAnalyticsResponse {
+  range: AnalyticsRange;
+  from: string;
+  to: string;
+  generatedAt: string;
+  summary: {
+    total: number;
+    pending: number;
+    scheduled: number;
+    activeQueue: number;
+    completed: number;
+    cancelled: number;
+    walkIns: number;
+    web: number;
+    voice: number;
+    completionRate: number;
+  };
+  byDoctor: Array<{
+    doctorId: string;
+    name: string;
+    shortName: string;
+    department: Department;
+    available: boolean;
+    total: number;
+    waiting: number;
+    inConsultation: number;
+    scheduled: number;
+    completed: number;
+    cancelled: number;
+  }>;
+  byStatus: Array<{
+    status: BookingStatus;
+    count: number;
+  }>;
+  byDepartment: Array<{
+    department: Department;
+    total: number;
+    active: number;
+    scheduled: number;
+    completed: number;
+    cancelled: number;
+  }>;
+  bySource: Array<{
+    source: 'web' | 'voice' | 'walk-in';
+    label: string;
+    count: number;
+  }>;
+  dailyTrend: Array<{
+    date: string;
+    label: string;
+    total: number;
+    completed: number;
+    active: number;
+    cancelled: number;
+  }>;
+}
+
+export interface PublicOpdToken {
+  tokenNumber: string;
+  status: 'In Consultation' | 'Called' | 'Waiting';
+  department: Department;
+  doctorName: string | null;
+  room: string | null;
+  position: number | null;
+  estimatedWaitMinutes: number;
+  isApproximate: true;
+}
+
+export interface DepartmentOpdQueue {
+  department: Department;
+  availableDoctors: number;
+  totalDoctors: number;
+  avgConsultMinutes: number;
+  consulting: PublicOpdToken[];
+  called: PublicOpdToken[];
+  nextWaiting: PublicOpdToken | null;
+  upcomingWaiting: PublicOpdToken[];
+  waitingCount: number;
+  estimatedWaitMinutes: number;
+  completedToday: number;
+}
+
+export interface PublicOpdQueueResponse {
+  version: number;
+  updatedAt: string;
+  date: string;
+  clinicStatus: {
+    isOpen: boolean;
+    isSunday: boolean;
+    hoursLabel: string;
+    message: string;
+  };
+  totals: {
+    consulting: number;
+    called: number;
+    waiting: number;
+    completedToday: number;
+  };
+  departments: Record<Department, DepartmentOpdQueue>;
+}
+
+export interface ReceptionAuditLogsResponse {
+  items: ApiAuditLog[];
+  pagination: {
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
+  };
+  filters: {
+    from: string | null;
+    to: string | null;
+    role: string;
+    entityType: string;
+    search: string;
+  };
+  generatedAt: string;
 }
 
 export interface ReceptionOverviewResponse {
   metrics: {
     total: number;
     pending: number;
+    scheduled?: number;
     verified: number;
     waiting: number;
     duplicates: number;
@@ -126,9 +255,11 @@ export interface ReceptionOverviewResponse {
 export interface DoctorQueueResponse {
   doctor: Doctor;
   queue: ApiAppointment[];
+  scheduledUpcoming?: ApiAppointment[];
   metrics: {
     assigned: number;
     waiting: number;
+    scheduled?: number;
     inConsultation: ApiAppointment | null;
     completed: number;
   };
@@ -136,6 +267,10 @@ export interface DoctorQueueResponse {
 
 // Configurable base URL so each portal can be deployed on its own subdomain
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/+$/, '') || '';
+
+export function getApiUrl(path: string): string {
+  return `${API_BASE}${path}`;
+}
 
 // Bearer token held strictly in JS memory (never written to localStorage or sessionStorage)
 let inMemoryToken: string | null = null;
@@ -211,6 +346,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 export const apiClient = {
   // Public
   getPublicDoctors: () => request<{ doctors: Doctor[] }>('/api/doctors/public'),
+  getPublicOpdQueue: (opts?: { signal?: AbortSignal }) =>
+    request<PublicOpdQueueResponse>('/api/public/opd-queue', { signal: opts?.signal }),
   getSetupStatus: (portal: 'patient' | 'reception' | 'doctor') =>
     request<{ portal: string; accounts: SetupAccountInfo[] }>(
       `/api/auth/setup-status?portal=${encodeURIComponent(portal)}`
@@ -302,7 +439,56 @@ export const apiClient = {
     }),
 
   // Receptionist Portal
-  getReceptionOverview: () => request<ReceptionOverviewResponse>('/api/reception/overview'),
+  getReceptionOverview: (opts?: { includeAudit?: boolean; signal?: AbortSignal }) =>
+    request<ReceptionOverviewResponse>(
+      opts?.includeAudit === false
+        ? '/api/reception/overview?includeAudit=0'
+        : '/api/reception/overview',
+      { signal: opts?.signal }
+    ),
+
+  getReceptionAnalytics: (
+    params: {
+      range: AnalyticsRange;
+      from?: string;
+      to?: string;
+    },
+    opts?: { signal?: AbortSignal }
+  ) => {
+    const qs = new URLSearchParams({ range: params.range });
+    if (params.range === 'custom') {
+      if (params.from) qs.set('from', params.from);
+      if (params.to) qs.set('to', params.to);
+    }
+    return request<ReceptionAnalyticsResponse>(`/api/reception/analytics?${qs.toString()}`, {
+      signal: opts?.signal,
+    });
+  },
+
+  getReceptionAuditLogs: (
+    params: {
+      page?: number;
+      pageSize?: number;
+      from?: string;
+      to?: string;
+      role?: string;
+      entityType?: string;
+      search?: string;
+    },
+    opts?: { signal?: AbortSignal }
+  ) => {
+    const qs = new URLSearchParams();
+    if (params.page) qs.set('page', String(params.page));
+    if (params.pageSize) qs.set('pageSize', String(params.pageSize));
+    if (params.from) qs.set('from', params.from);
+    if (params.to) qs.set('to', params.to);
+    if (params.role && params.role !== 'all') qs.set('role', params.role);
+    if (params.entityType && params.entityType !== 'all') qs.set('entityType', params.entityType);
+    if (params.search?.trim()) qs.set('search', params.search.trim());
+    return request<ReceptionAuditLogsResponse>(`/api/reception/audit-logs?${qs.toString()}`, {
+      signal: opts?.signal,
+    });
+  },
 
   verifyBooking: (id: string) =>
     request<{ booking: ApiAppointment }>(`/api/reception/bookings/${encodeURIComponent(id)}/verify`, {
@@ -334,6 +520,8 @@ export const apiClient = {
       language: LanguageCode;
       department: Department;
       preferredDoctorId: string | null;
+      preferredDate?: string;
+      timeSlot?: string;
     }
   ) =>
     request<{ booking: ApiAppointment }>(`/api/reception/bookings/${encodeURIComponent(id)}`, {

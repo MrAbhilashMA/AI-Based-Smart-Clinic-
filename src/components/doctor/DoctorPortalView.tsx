@@ -264,6 +264,7 @@ export function DoctorPortalView() {
 
               <button
                 type="button"
+                disabled={!data.queue.some((b) => b.status === 'Waiting')}
                 onClick={() => {
                   void apiClient
                     .callNextPatient()
@@ -280,7 +281,7 @@ export function DoctorPortalView() {
                       })
                     );
                 }}
-                className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#1D63B8] hover:bg-[#174E92] rounded-lg cursor-pointer min-h-[44px] whitespace-nowrap"
+                className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#1D63B8] hover:bg-[#174E92] disabled:opacity-50 disabled:cursor-not-allowed rounded-lg cursor-pointer min-h-[44px] whitespace-nowrap"
               >
                 <BellRing className="w-4 h-4" />
                 <span>Call Next Patient</span>
@@ -317,18 +318,22 @@ export function DoctorPortalView() {
 
             {/* Queue + Consultation Panel */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              <section id="doc-queue-panel" className="lg:col-span-5 bg-white border border-[#E2E8F0] rounded-2xl overflow-hidden scroll-mt-20">
-                <div className="p-5 border-b border-[#E2E8F0]">
-                  <h2 className="font-display font-semibold text-base text-[#0F1F38]">
-                    My Assigned Queue
-                  </h2>
-                </div>
+              <section id="doc-queue-panel" className="lg:col-span-5 space-y-5 scroll-mt-20">
+                <div className="bg-white border border-[#E2E8F0] rounded-2xl overflow-hidden">
+                  <div className="p-5 border-b border-[#E2E8F0]">
+                    <h2 className="font-display font-semibold text-base text-[#0F1F38]">
+                      Active Waiting Queue (Today)
+                    </h2>
+                    <p className="text-[11px] text-[#64748B] mt-0.5">
+                      Checked-in patients only — scheduled future appointments stay separated below.
+                    </p>
+                  </div>
                 {data.queue.length === 0 ? (
                   <div className="p-10 text-center">
                     <Stethoscope className="w-8 h-8 text-[#94A3B8] mx-auto" />
-                    <p className="mt-3 text-sm font-medium text-[#0F1F38]">Queue is empty</p>
+                    <p className="mt-3 text-sm font-medium text-[#0F1F38]">Active queue is empty</p>
                     <p className="text-xs text-[#52637A] mt-1">
-                      Verified patients assigned to you by reception appear here automatically.
+                      Checked-in patients assigned to you by reception appear here automatically.
                     </p>
                   </div>
                 ) : (
@@ -365,19 +370,28 @@ export function DoctorPortalView() {
                         </div>
 
                         <div className="mt-3 flex flex-wrap gap-2">
-                          {['Verified', 'Waiting'].includes(b.status) && (
+                          {b.status === 'Waiting' && (
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                void apiClient.callPatient(b.id).then(() => fetchQueue(true));
+                                void apiClient
+                                  .callPatient(b.id)
+                                  .then(() => fetchQueue(true))
+                                  .catch((err) =>
+                                    pushToast({
+                                      type: 'warning',
+                                      title: 'Cannot call patient',
+                                      message: err instanceof Error ? err.message : undefined,
+                                    })
+                                  );
                               }}
                               className="px-2.5 py-1 text-xs font-medium text-[#1D63B8] bg-[#EEF5FC] rounded-md cursor-pointer"
                             >
                               Call
                             </button>
                           )}
-                          {['Verified', 'Waiting', 'Called'].includes(b.status) && (
+                          {b.status === 'Called' && (
                             <button
                               type="button"
                               onClick={(e) => {
@@ -401,7 +415,7 @@ export function DoctorPortalView() {
                               Start Consultation
                             </button>
                           )}
-                          {b.status !== 'Completed' && b.status !== 'Cancelled' && (
+                          {['Waiting', 'Called', 'In Consultation'].includes(b.status) && (
                             <button
                               type="button"
                               onClick={(e) => {
@@ -416,6 +430,43 @@ export function DoctorPortalView() {
                         </div>
                       </div>
                     ))}
+                  </div>
+                )}
+                </div>
+
+                {/* Read-only Scheduled / Upcoming awareness (never enters active queue until check-in on visit date) */}
+                {data.scheduledUpcoming && data.scheduledUpcoming.length > 0 && (
+                  <div className="bg-white border border-[#E2E8F0] rounded-2xl overflow-hidden">
+                    <div className="p-4 border-b border-[#E2E8F0] bg-[#F8FAFC] flex items-center justify-between gap-2">
+                      <div>
+                        <h3 className="font-display font-semibold text-sm text-[#0F1F38]">
+                          Scheduled / Upcoming
+                        </h3>
+                        <p className="text-[11px] text-[#64748B]">
+                          Awaiting front-desk check-in (read-only)
+                        </p>
+                      </div>
+                      <span className="px-2 py-0.5 text-xs font-mono font-semibold bg-sky-50 text-sky-800 rounded-md">
+                        {data.scheduledUpcoming.length}
+                      </span>
+                    </div>
+                    <div className="divide-y divide-[#E2E8F0]">
+                      {data.scheduledUpcoming.map((b) => (
+                        <div key={b.id} className="p-3.5 flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="text-xs font-mono font-bold text-[#0F1F38]">
+                              {b.tokenNumber}
+                              <span className="ml-2 font-sans font-semibold">{b.patientName}</span>
+                            </p>
+                            <p className="text-[11px] text-[#52637A] mt-0.5 tabular-nums">
+                              {b.preferredDate ? formatSlotDate(b.preferredDate) : 'Today'}
+                              {b.timeSlot ? ` · ${b.timeSlot}` : ''}
+                            </p>
+                          </div>
+                          <StatusLabel status={b.status} compact />
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
               </section>
@@ -611,38 +662,43 @@ export function DoctorPortalView() {
 
                     <div className="pt-4 border-t border-[#E2E8F0] flex flex-wrap justify-between gap-3">
                       <div className="flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          disabled={actionBusy}
-                          onClick={() => void handleSaveRx(false)}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium bg-[#F5F7FA] border border-[#CBD5E1] disabled:opacity-60 rounded-lg cursor-pointer"
-                        >
-                          <Save className="w-4 h-4" />
-                          <span>Save Rx</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={actionBusy}
-                          onClick={() => void handleSaveRx(true)}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-[#1D63B8] bg-[#EEF5FC] disabled:opacity-60 rounded-lg cursor-pointer"
-                        >
-                          <Printer className="w-4 h-4" />
-                          <span>Save & Print</span>
-                        </button>
-                      </div>
-
-                      {selectedBooking.status !== 'Completed' &&
-                        selectedBooking.status !== 'Cancelled' && (
-                          <div className="flex gap-2">
+                        {(selectedBooking.status === 'In Consultation' ||
+                          selectedBooking.status === 'Completed') && (
+                          <>
                             <button
                               type="button"
                               disabled={actionBusy}
-                              onClick={() => setSkipTarget(selectedBooking)}
-                              className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-60 rounded-lg cursor-pointer"
+                              onClick={() => void handleSaveRx(false)}
+                              className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium bg-[#F5F7FA] border border-[#CBD5E1] disabled:opacity-60 rounded-lg cursor-pointer"
                             >
-                              <Ban className="w-3.5 h-3.5" />
-                              <span>Skip</span>
+                              <Save className="w-4 h-4" />
+                              <span>Save Rx</span>
                             </button>
+                            <button
+                              type="button"
+                              disabled={actionBusy}
+                              onClick={() => void handleSaveRx(true)}
+                              className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-[#1D63B8] bg-[#EEF5FC] disabled:opacity-60 rounded-lg cursor-pointer"
+                            >
+                              <Printer className="w-4 h-4" />
+                              <span>Save & Print</span>
+                            </button>
+                          </>
+                        )}
+                      </div>
+
+                      {['Waiting', 'Called', 'In Consultation'].includes(selectedBooking.status) && (
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            disabled={actionBusy}
+                            onClick={() => setSkipTarget(selectedBooking)}
+                            className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-60 rounded-lg cursor-pointer"
+                          >
+                            <Ban className="w-3.5 h-3.5" />
+                            <span>Skip</span>
+                          </button>
+                          {selectedBooking.status === 'In Consultation' && (
                             <button
                               type="button"
                               disabled={actionBusy}
@@ -652,8 +708,9 @@ export function DoctorPortalView() {
                               <CheckCircle2 className="w-4 h-4" />
                               <span>{actionBusy ? 'Saving…' : 'Complete Visit'}</span>
                             </button>
-                          </div>
-                        )}
+                          )}
+                        </div>
+                      )}
                     </div>
                   </>
                 )}
